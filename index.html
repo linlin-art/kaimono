@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>買い物可視化Webアプリ</title>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <style>
+    :root{
+      --bg:#0b0b10; --panel:#13141a; --muted:#9aa0a6; --text:#e7e9ea; --brand:#67b8f7; --accent:#8ef0c1; --danger:#ff6b6b;
+    }
+    html,body{height:100%;}
+    body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Noto Sans JP", sans-serif}
+    .wrap{max-width:1100px;margin:auto;padding:24px}
+    h1{font-size:1.6rem;margin:0 0 16px}
+    .grid{display:grid;gap:16px}
+    @media(min-width:960px){.grid{grid-template-columns:1fr 1fr}}
+    .card{background:var(--panel);border:1px solid #20222b;border-radius:12px;box-shadow:0 2px 16px rgba(0,0,0,.2)}
+    .card-h{padding:14px 16px;border-bottom:1px solid #1e2028;display:flex;justify-content:space-between;align-items:center}
+    .card-b{padding:16px}
+    .muted{color:var(--muted)}
+    label{font-size:.8rem;color:var(--muted)}
+    input,select,textarea{width:100%;padding:10px;border-radius:10px;border:1px solid #2a2d36;background:#101117;color:var(--text)}
+    input[type="date"]{padding:8px}
+    button{appearance:none;border:none;border-radius:10px;background:var(--brand);color:#001321;padding:10px 14px;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;border:1px solid #313442;color:var(--text)}
+    button.danger{background:transparent;border:1px solid #3c2230;color:#ff9aa6}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #1e2028;font-size:.95rem}
+    th{color:#aab2bb;font-weight:600;text-align:left}
+    tr:hover{background:#131923}
+    .row{display:grid;gap:10px;grid-template-columns:repeat(6,1fr)}
+    .right{text-align:right}
+    .pill{font-size:.78rem;background:#101725;color:#b6c0d0;border:1px solid #293245;padding:2px 8px;border-radius:999px}
+    .toolbar{display:flex;gap:8px;flex-wrap:wrap}
+    .totals{display:flex;gap:18px;flex-wrap:wrap}
+    .totals .kpi{background:#0f131b;border:1px solid #222638;border-radius:12px;padding:10px 12px}
+    .kpi .v{font-size:1.4rem;font-weight:700}
+    .budget-ok{color:var(--accent)}.budget-ng{color:var(--danger)}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>買い物可視化Webアプリ <span class="muted" style="font-size:.9rem">（ローカル保存・CSV入出力対応）</span></h1>
+
+  <!-- 入力カード -->
+  <section class="card">
+    <div class="card-h">
+      <strong>新規入力</strong>
+      <div class="toolbar">
+        <button class="ghost" id="exportCsvBtn">CSVエクスポート</button>
+        <label class="ghost" style="display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;border:1px solid #313442;cursor:pointer">CSVインポート<input id="importCsv" type="file" accept=".csv" hidden></label>
+      </div>
+    </div>
+    <div class="card-b">
+      <div class="row" style="margin-bottom:12px">
+        <div>
+          <label>日付</label>
+          <input id="fDate" type="date" />
+        </div>
+        <div>
+          <label>お店・サイト</label>
+          <input id="fStore" placeholder="Amazon / 楽天 / 実店舗 など" />
+        </div>
+        <div>
+          <label>品名</label>
+          <input id="fItem" placeholder="本 / シャツ / ガジェット など" />
+        </div>
+        <div>
+          <label>金額</label>
+          <input id="fAmount" inputmode="numeric" placeholder="例: 3500" />
+        </div>
+        <div>
+          <label>カテゴリ</label>
+          <select id="fCategory"></select>
+        </div>
+        <div>
+          <label>メモ</label>
+          <input id="fMemo" placeholder="任意" />
+        </div>
+      </div>
+      <div class="toolbar">
+        <button id="addBtn">追加</button>
+        <button id="clearBtn" class="danger">全削除（ローカル）</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ダッシュボード -->
+  <section class="card" style="margin-top:16px">
+    <div class="card-h">
+      <strong>ダッシュボード</strong>
+      <div class="toolbar">
+        <label>表示月 <input type="month" id="filterMonth" style="width:180px"/></label>
+        <label>月次予算 <input id="budget" inputmode="numeric" style="width:120px" placeholder="50000"/></label>
+      </div>
+    </div>
+    <div class="card-b">
+      <div class="totals" style="margin-bottom:12px">
+        <div class="kpi"><div class="t muted">今月合計</div><div class="v" id="kpiTotal">¥0</div></div>
+        <div class="kpi"><div class="t muted">平均（日割り）</div><div class="v" id="kpiAvg">¥0</div></div>
+        <div class="kpi"><div class="t muted">予算残/超</div><div class="v" id="kpiBudget">—</div></div>
+      </div>
+      <div class="grid">
+        <div class="card">
+          <div class="card-h"><strong>日別合計（棒グラフ）</strong></div>
+          <div class="card-b"><canvas id="byDayChart" height="220"></canvas></div>
+        </div>
+        <div class="card">
+          <div class="card-h"><strong>カテゴリ内訳（円グラフ）</strong></div>
+          <div class="card-b"><canvas id="byCatChart" height="220"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 一覧 -->
+  <section class="card" style="margin-top:16px">
+    <div class="card-h"><strong>最近の入力</strong><span class="muted" id="rowCount"></span></div>
+    <div class="card-b">
+      <div style="overflow:auto">
+        <table id="table">
+          <thead>
+            <tr>
+              <th>日付</th><th>お店・サイト</th><th>品名</th><th class="right">金額</th><th>カテゴリ</th><th>メモ</th><th class="right">操作</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+  // ====== ストレージ & 初期データ ======
+  const STORAGE_KEY = 'shopping-log-v1';
+  const DEFAULT_CATS = ['ガジェット','衣服','書籍','日用品','外食','美容','趣味','ペット','交通','その他'];
+
+  const state = {
+    entries: [],  // {id,date,store,item,amount,category,memo}
+    categories: [...DEFAULT_CATS],
+    budget: 50000,
+  };
+
+  function save(){ localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
+  function load(){
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(raw){ try{ const obj = JSON.parse(raw); Object.assign(state, obj); }catch(e){} }
+  }
+
+  // ====== ヘルパー ======
+  const $ = (q)=>document.querySelector(q);
+  const $$ = (q)=>document.querySelectorAll(q);
+  const yen = (n)=>'¥'+(Math.round(n).toLocaleString('ja-JP'));
+  const todayISO = ()=> new Date().toISOString().slice(0,10);
+  const monthKey = (iso)=> iso.slice(0,7); // YYYY-MM
+
+  // ====== UI 参照 ======
+  const fDate=$('#fDate'), fStore=$('#fStore'), fItem=$('#fItem'), fAmount=$('#fAmount'), fCategory=$('#fCategory'), fMemo=$('#fMemo');
+  const addBtn=$('#addBtn'), clearBtn=$('#clearBtn');
+  const filterMonth=$('#filterMonth'), budgetInput=$('#budget');
+  const kpiTotal=$('#kpiTotal'), kpiAvg=$('#kpiAvg'), kpiBudget=$('#kpiBudget');
+  const tbody=$('#table tbody'), rowCount=$('#rowCount');
+
+  let byDayChart, byCatChart;
+
+  // ====== 初期化 ======
+  load();
+  fDate.value = todayISO();
+  filterMonth.value = monthKey(todayISO());
+  budgetInput.value = state.budget;
+  // カテゴリ選択肢
+  function refreshCategoryOptions(){
+    fCategory.innerHTML = state.categories.map(c=>`<option value="${c}">${c}</option>`).join('');
+  }
+  refreshCategoryOptions();
+
+  // ====== 追加 ======
+  addBtn.onclick = ()=>{
+    const amount = Number(String(fAmount.value).replace(/[^0-9]/g,''));
+    if(!amount){ alert('金額を入力してください'); return; }
+    const entry = {
+      id: crypto.randomUUID(),
+      date: fDate.value || todayISO(),
+      store: fStore.value.trim(),
+      item: fItem.value.trim(),
+      amount,
+      category: fCategory.value,
+      memo: fMemo.value.trim()
+    };
+    state.entries.unshift(entry);
+    save();
+    render();
+    // 入力リセット
+    fStore.value=''; fItem.value=''; fAmount.value=''; fMemo.value='';
+  };
+
+  // ====== 一覧レンダリング ======
+  function renderTable(entries){
+    tbody.innerHTML = entries.map(e=>`
+      <tr>
+        <td><span class="pill">${e.date}</span></td>
+        <td>${escapeHtml(e.store)}</td>
+        <td>${escapeHtml(e.item)}</td>
+        <td class="right">${yen(e.amount)}</td>
+        <td>${escapeHtml(e.category)}</td>
+        <td>${escapeHtml(e.memo||'')}</td>
+        <td class="right"><button class="danger" data-del="${e.id}">削除</button></td>
+      </tr>`).join('');
+    rowCount.textContent = `${entries.length} 件`;
+    // 削除
+    $$('button[data-del]').forEach(btn=>btn.onclick = ()=>{
+      const id = btn.getAttribute('data-del');
+      state.entries = state.entries.filter(x=>x.id!==id);
+      save(); render();
+    });
+  }
+
+  // ====== 集計・グラフ ======
+  function renderCharts(entries, month){
+    // 日別合計
+    const mapDay = new Map();
+    entries.forEach(e=>{
+      if(monthKey(e.date)!==month) return;
+      mapDay.set(e.date, (mapDay.get(e.date)||0)+e.amount);
+    });
+    const days = [...mapDay.keys()].sort();
+    const dayTotals = days.map(d=>mapDay.get(d));
+
+    const ctx1 = $('#byDayChart');
+    byDayChart?.destroy();
+    byDayChart = new Chart(ctx1,{ type:'bar', data:{ labels: days.map(d=>d.slice(8)), datasets:[{ label:'日別合計', data: dayTotals, backgroundColor:'#67b8f7' }] }, options:{ responsive:true, scales:{ y:{ ticks:{ callback:v=> '¥'+Number(v).toLocaleString('ja-JP') } } } }});
+
+    // カテゴリ
+    const mapCat = new Map();
+    entries.forEach(e=>{ if(monthKey(e.date)!==month) return; mapCat.set(e.category,(mapCat.get(e.category)||0)+e.amount); });
+    const cats = [...mapCat.keys()], catVals = cats.map(c=>mapCat.get(c));
+
+    const ctx2 = $('#byCatChart');
+    byCatChart?.destroy();
+    byCatChart = new Chart(ctx2,{ type:'pie', data:{ labels: cats, datasets:[{ data: catVals, backgroundColor: cats.map((_,i)=> palette(i)) }] }, options:{ plugins:{ legend:{ position:'bottom' } } }});
+
+    // KPI
+    const total = catVals.reduce((a,b)=>a+b,0);
+    const daysInMonth = new Date(Number(month.slice(0,4)), Number(month.slice(5,7)), 0).getDate();
+    kpiTotal.textContent = yen(total);
+    kpiAvg.textContent = yen(total/Math.max(1, daysInMonth));
+    const diff = state.budget - total; // + なら残、- なら超
+    kpiBudget.innerHTML = `${diff>=0?'<span class="budget-ok">残</span>':'<span class="budget-ng">超</span>'} ${yen(Math.abs(diff))}`;
+  }
+
+  // ====== レンダリング ======
+  function render(){
+    const month = filterMonth.value;
+    budgetInput.value = state.budget;
+    renderTable(state.entries.filter(e=>monthKey(e.date)===month));
+    renderCharts(state.entries, month);
+  }
+
+  // ====== CSV ======
+  $('#exportCsvBtn').onclick = ()=>{
+    const header = ['date','store','item','amount','category','memo'];
+    const rows = state.entries.map(e=> [e.date,e.store,e.item,e.amount,e.category,e.memo?.replaceAll('\n',' ')||'']);
+    const csv = [header,...rows].map(r=> r.map(v=> '"'+String(v).replaceAll('"','""')+'"').join(',')).join('\n');
+    const blob = new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    const url = URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='shopping-log.csv'; a.click(); URL.revokeObjectURL(url);
+  };
+  $('#importCsv').onchange = (e)=>{
+    const f = e.target.files?.[0]; if(!f) return; const reader = new FileReader();
+    reader.onload = ()=>{
+      const text = String(reader.result||'');
+      const lines = text.split(/\r?\n/).filter(Boolean);
+      const [head,...rest] = lines; const cols = head.split(',').map(s=>s.replaceAll('"',''));
+      const idx = (n)=> cols.findIndex(c=>c===n);
+      const ni=idx('date'),si=idx('store'),ii=idx('item'),ai=idx('amount'),ci=idx('category'),mi=idx('memo');
+      const imported = rest.map(line=>{ const p=line.split(',').map(s=>s.replaceAll('"','')); return { id:crypto.randomUUID(), date:p[ni]||todayISO(), store:p[si]||'', item:p[ii]||'', amount:Number(p[ai]||0), category:p[ci]||DEFAULT_CATS[0], memo:p[mi]||'' }; });
+      state.entries = [...imported, ...state.entries]; save(); render();
+    }; reader.readAsText(f);
+  };
+
+  // ====== 監視 ======
+  filterMonth.onchange = render;
+  budgetInput.onchange = ()=>{ state.budget = Number(String(budgetInput.value).replace(/[^0-9]/g,''))||0; save(); render(); };
+  clearBtn.onclick = ()=>{ if(confirm('ローカル保存されたデータを全削除します。よろしいですか？')){ state.entries=[]; save(); render(); }};
+
+  // ====== ユーティリティ ======
+  function escapeHtml(s){ return String(s).replace(/[&<>\"]/g, m=> ({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'}[m])); }
+  function palette(i){ const arr=['#67b8f7','#8ef0c1','#ffd166','#f4978e','#9b87f5','#7bdff2','#cdb4db','#bde0fe','#f6bd60','#80ed99']; return arr[i%arr.length]; }
+
+  // 初回描画
+  render();
+</script>
+</body>
+</html>
